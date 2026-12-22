@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#ffffff">
+    <meta name="description" content="Listas de reproducción de Geotecnia II y III, en el orden de YouTube y con sus mismos títulos.">
+    <title>GeoFlix | Geotecnia II y III</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="#inicio">GeoFlix</a>
+      <span class="course">Geotecnia II y III</span>
+    </header>
+
+    <main id="inicio">
+      <section class="intro">
+        <h1>Listas de reproducción</h1>
+        <p id="intro-count"></p>
+      </section>
+      <nav class="index" id="index" aria-label="Listas de reproducción"></nav>
+      <div id="playlists"></div>
+    </main>
+
+    <footer class="footer">Los títulos y las miniaturas son los de cada video en YouTube.</footer>
+
+    <dialog class="player-dialog" id="video-dialog" aria-labelledby="dialog-title">
+      <div class="dialog-shell">
+        <button class="dialog-close" id="dialog-close" type="button" aria-label="Cerrar">×</button>
+        <div class="dialog-player" id="dialog-player"></div>
+        <div class="dialog-meta">
+          <h2 id="dialog-title"></h2>
+          <button class="next" id="dialog-next" type="button" hidden>Siguiente video ›</button>
+        </div>
+      </div>
+    </dialog>
+
+    <script type="module" src="https://geopractica-geo2-26.web.app/hub/standalone.js" data-app-id="cursos-geotecnia"></script>
+  </body>
+</html>
