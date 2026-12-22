@@ -12,6 +12,6 @@ python -m http.server 8000 --directory dist
 
 The videos belong to their authors and are played through the YouTube embedded player.
 
-Watch progress is saved through the sign-in hub of [geotech-practice-platform](https://github.com/cbastianM/geotech-practice-platform).
+This copy runs without sign-in. Saving watch progress needs the sign-in hub of [geotech-practice-platform](https://github.com/cbastianM/geotech-practice-platform).
 
 The user interface is in Spanish.
