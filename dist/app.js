@@ -658,7 +658,8 @@ function onPlayerState(playback, state) {
     trackTick(playback);
     stopProgressTimer(playback);
     logAction("video_fin", playback.video.youtube);
-    reportView(playback, { ended: true });
+    // "Terminado" solo si el estudiante vio prácticamente todo; un video adelantado no cuenta.
+    reportView(playback, { ended: percentOf(playback.entry) >= 99 });
   }
 }
 
@@ -832,7 +833,7 @@ function applyProgress() {
       badge.className = "progress-badge";
       thumb.appendChild(badge);
     }
-    badge.textContent = watched ? `✓ Visto ${percent}%` : `${percent}% visto`;
+    badge.textContent = watched ? `✓ Visto ${percent}%` : `En proceso ${percent}%`;
   });
 }
 
