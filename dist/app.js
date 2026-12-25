@@ -596,6 +596,7 @@ function logAction(type, target) {
 }
 
 function reportView(playback, payload) {
+  rememberProgress(playback.video.youtube, payload.percent);
   window.GeoPortal?.recordVideo({ videoId: playback.video.youtube, title: playback.video.title, ...payload }).catch(() => {});
 }
 
@@ -718,15 +719,48 @@ function openVideo(youtubeId) {
   if (!dialog.open) dialog.showModal();
 }
 
-// Barras de progreso: avance propio del estudiante por video (solo con sesión iniciada).
+// Progreso por video (porcentaje visto). Se guarda en este navegador y, si hay sesión, también en la cuenta.
+const PROGRESS_KEY = "geoflix-progreso";
+const WATCHED_ABOVE = 80; // un video se marca como visto cuando supera este porcentaje.
 let progressByVideo = {};
+
+function readLocalProgress() {
+  try {
+    return JSON.parse(localStorage.getItem(PROGRESS_KEY)) || {};
+  } catch {
+    return {};
+  }
+}
+
+// Conserva el punto más alto alcanzado en cada video.
+function rememberProgress(youtubeId, percent) {
+  const value = Math.round(Math.min(100, percent || 0));
+  const stored = readLocalProgress();
+  if (value > (stored[youtubeId] || 0)) {
+    stored[youtubeId] = value;
+    try {
+      localStorage.setItem(PROGRESS_KEY, JSON.stringify(stored));
+    } catch {
+      // Sin almacenamiento disponible (modo privado, cuota), el progreso solo dura esta visita.
+    }
+  }
+  if (value > (progressByVideo[youtubeId] || 0)) {
+    progressByVideo[youtubeId] = value;
+    applyProgress();
+  }
+}
 
 function applyProgress() {
   document.querySelectorAll(".video-card").forEach((card) => {
     const percent = Math.round(progressByVideo[card.dataset.video] || 0);
+    const watched = percent > WATCHED_ABOVE;
+    const thumb = card.querySelector(".thumb");
     let bar = card.querySelector(".progress");
+    let badge = card.querySelector(".progress-badge");
+    card.classList.toggle("is-watched", watched);
     if (!percent) {
       bar?.remove();
+      badge?.remove();
       return;
     }
     if (!bar) {
@@ -734,23 +768,37 @@ function applyProgress() {
       bar.className = "progress";
       bar.setAttribute("aria-hidden", "true");
       bar.innerHTML = "<i></i>";
-      card.querySelector(".thumb").appendChild(bar);
+      thumb.appendChild(bar);
     }
     bar.firstElementChild.style.width = `${Math.min(100, percent)}%`;
+    if (!badge) {
+      badge = document.createElement("span");
+      badge.className = "progress-badge";
+      thumb.appendChild(badge);
+    }
+    badge.textContent = watched ? `✓ Visto ${percent}%` : `${percent}% visto`;
   });
 }
 
 async function loadProgress() {
+  let remote = {};
   try {
-    progressByVideo = (await window.GeoPortal?.myProgress?.()) || {};
+    remote = (await window.GeoPortal?.myProgress?.()) || {};
   } catch {
-    progressByVideo = {};
+    remote = {};
+  }
+  progressByVideo = {};
+  for (const source of [readLocalProgress(), remote]) {
+    for (const [youtubeId, value] of Object.entries(source)) {
+      progressByVideo[youtubeId] = Math.max(progressByVideo[youtubeId] || 0, Number(value) || 0);
+    }
   }
   applyProgress();
 }
 
 function init() {
   renderPlaylists();
+  loadProgress();
   window.addEventListener("geoportal-session", loadProgress);
   $("#playlists").addEventListener("click", (event) => {
     const button = event.target.closest("[data-video]");

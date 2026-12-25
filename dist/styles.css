@@ -163,6 +163,8 @@ main { max-width: 1180px; margin: 0 auto; padding: 36px 28px 64px; }
 .thumb { position: relative; }
 .progress { position: absolute; right: 0; bottom: 0; left: 0; height: 4px; background: rgba(0, 0, 0, .28); }
 .progress i { display: block; height: 100%; background: #111; }
+.progress-badge { position: absolute; top: 8px; right: 8px; padding: 2px 8px; border-radius: 999px; background: rgba(0, 0, 0, .65); color: #fff; font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.is-watched .progress-badge { background: #fff; color: var(--ink); font-weight: 600; }
 
 .playlist-count { color: var(--muted); font-size: 13px; }
 .topic { margin-bottom: 34px; }
