@@ -1,5 +1,8 @@
 {
-  "hosting": {
-    "public": "dist"
-  }
+  "hosting": [
+    {
+      "target": "geoflix",
+      "public": "dist"
+    }
+  ]
 }

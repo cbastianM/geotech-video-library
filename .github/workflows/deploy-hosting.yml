@@ -24,4 +24,5 @@ jobs:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_GEOFLIX_GEO2_26 }}
           channelId: live
-          projectId: geoflix-geo2-26
+          target: geoflix
+          projectId: geopractica-geo2-26

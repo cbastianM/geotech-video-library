@@ -1,5 +1,12 @@
 {
   "projects": {
-    "default": "geoflix-geo2-26"
+    "default": "geopractica-geo2-26"
+  },
+  "targets": {
+    "geopractica-geo2-26": {
+      "hosting": {
+        "geoflix": ["geoflix-geo2-26"]
+      }
+    }
   }
 }
