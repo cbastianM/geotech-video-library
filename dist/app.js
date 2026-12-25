@@ -573,6 +573,7 @@ const videosById = new Map(playlists.flatMap((list) => list.videos.map((video) =
 // Seguimiento de reproducción con la API de YouTube. Envía eventos al portal (si el estudiante tiene sesión).
 const YT_STATE = { ENDED: 0, PLAYING: 1, PAUSED: 2 };
 const PROGRESS_EVERY_MS = 20000;
+const TICK_MS = 1000;
 let ytApiPromise = null;
 let activePlayback = null;
 
@@ -595,16 +596,42 @@ function logAction(type, target) {
   window.GeoPortal?.logEvent?.(type, target);
 }
 
-function reportView(playback, payload) {
-  rememberProgress(playback.video.youtube, payload.percent);
-  window.GeoPortal?.recordVideo({ videoId: playback.video.youtube, title: playback.video.title, ...payload }).catch(() => {});
+function reportView(playback, payload = {}) {
+  const percent = saveWatch(playback);
+  window.GeoPortal?.recordVideo({ videoId: playback.video.youtube, title: playback.video.title, percent, ...payload }).catch(() => {});
 }
 
-function currentPercent(playback) {
+// Suma al progreso solo el tiempo que avanzó de forma normal. Si el salto es mayor que el tiempo
+// real transcurrido (el estudiante adelantó el video), ese tramo no cuenta.
+function trackTick(playback) {
   const player = playback.player;
-  const duration = player?.getDuration?.() || 0;
-  const time = player?.getCurrentTime?.() || 0;
-  return duration > 0 ? Math.min(100, (time / duration) * 100) : 0;
+  if (!player?.getCurrentTime) return;
+  const now = Date.now();
+  const time = player.getCurrentTime() || 0;
+  const elapsed = (now - playback.lastWall) / 1000;
+  const advance = time - playback.lastTime;
+  const rate = player.getPlaybackRate?.() || 1;
+  if (advance > 0 && advance <= elapsed * rate + 1) {
+    playback.entry.s = addRange(playback.entry.s, playback.lastTime, time);
+  }
+  playback.lastTime = time;
+  playback.lastWall = now;
+}
+
+function startTracking(playback) {
+  playback.lastTime = playback.player?.getCurrentTime?.() || 0;
+  playback.lastWall = Date.now();
+  playback.entry.d = playback.player?.getDuration?.() || playback.entry.d || 0;
+  playback.ticks = 0;
+  stopProgressTimer(playback);
+  playback.timer = setInterval(() => {
+    trackTick(playback);
+    playback.ticks += 1;
+    if (playback.ticks % (PROGRESS_EVERY_MS / TICK_MS) === 0) {
+      window.GeoPortal?.markActive?.();
+      reportView(playback);
+    }
+  }, TICK_MS);
 }
 
 function stopProgressTimer(playback) {
@@ -618,26 +645,25 @@ function onPlayerState(playback, state) {
     playback.playing = true;
     window.GeoPortal?.markActive?.();
     logAction("video_reproduccion", playback.video.youtube);
-    reportView(playback, { play: true, percent: currentPercent(playback) });
-    playback.timer = setInterval(() => {
-      window.GeoPortal?.markActive?.();
-      reportView(playback, { percent: currentPercent(playback) });
-    }, PROGRESS_EVERY_MS);
+    startTracking(playback);
+    reportView(playback, { play: true });
   } else if (state === YT_STATE.PAUSED) {
     playback.playing = false;
+    trackTick(playback);
     stopProgressTimer(playback);
     logAction("video_pausa", playback.video.youtube);
-    reportView(playback, { percent: currentPercent(playback) });
+    reportView(playback);
   } else if (state === YT_STATE.ENDED) {
     playback.playing = false;
+    trackTick(playback);
     stopProgressTimer(playback);
     logAction("video_fin", playback.video.youtube);
-    reportView(playback, { percent: 100, ended: true });
+    reportView(playback, { ended: true });
   }
 }
 
 async function mountPlayer(video) {
-  const playback = { video, player: null, playing: false, timer: null };
+  const playback = { video, player: null, playing: false, timer: null, entry: getEntry(video.youtube), lastTime: 0, lastWall: 0, ticks: 0 };
   activePlayback = playback;
   try {
     const YT = await loadYouTubeApi();
@@ -662,7 +688,10 @@ function finishPlayback() {
   const playback = activePlayback;
   activePlayback = null;
   if (!playback) return;
-  if (playback.playing) reportView(playback, { percent: currentPercent(playback) });
+  if (playback.playing) {
+    trackTick(playback);
+    reportView(playback);
+  }
   stopProgressTimer(playback);
   try { playback.player?.destroy?.(); } catch { /* el reproductor ya no existe */ }
 }
@@ -719,35 +748,62 @@ function openVideo(youtubeId) {
   if (!dialog.open) dialog.showModal();
 }
 
-// Progreso por video (porcentaje visto). Se guarda en este navegador y, si hay sesión, también en la cuenta.
-const PROGRESS_KEY = "geoflix-progreso";
+// Progreso por video: porcentaje del video que realmente se reprodujo (los saltos no cuentan).
+// Se guarda en este navegador y, si hay sesión, la cuenta puede aportar valores.
+const SEGMENTS_KEY = "geoflix-segmentos";
 const WATCHED_ABOVE = 80; // un video se marca como visto cuando supera este porcentaje.
 let progressByVideo = {};
+let watchByVideo = readWatch();
 
-function readLocalProgress() {
+function readWatch() {
   try {
-    return JSON.parse(localStorage.getItem(PROGRESS_KEY)) || {};
+    localStorage.removeItem("geoflix-progreso"); // formato anterior, que contaba los saltos
+    return JSON.parse(localStorage.getItem(SEGMENTS_KEY)) || {};
   } catch {
     return {};
   }
 }
 
-// Conserva el punto más alto alcanzado en cada video.
-function rememberProgress(youtubeId, percent) {
-  const value = Math.round(Math.min(100, percent || 0));
-  const stored = readLocalProgress();
-  if (value > (stored[youtubeId] || 0)) {
-    stored[youtubeId] = value;
-    try {
-      localStorage.setItem(PROGRESS_KEY, JSON.stringify(stored));
-    } catch {
-      // Sin almacenamiento disponible (modo privado, cuota), el progreso solo dura esta visita.
-    }
+// Tramos reproducidos de un video: { d: duración en segundos, s: [[inicio, fin], ...] }.
+function getEntry(youtubeId) {
+  if (!watchByVideo[youtubeId]) watchByVideo[youtubeId] = { d: 0, s: [] };
+  return watchByVideo[youtubeId];
+}
+
+// Une un tramo reproducido con los que ya se tenían, sin contar dos veces el mismo segundo.
+function addRange(ranges, from, to) {
+  const sorted = [...ranges, [from, to]].sort((a, b) => a[0] - b[0]);
+  const merged = [];
+  for (const [start, end] of sorted) {
+    const last = merged[merged.length - 1];
+    if (last && start <= last[1] + 0.5) last[1] = Math.max(last[1], end);
+    else merged.push([start, end]);
   }
-  if (value > (progressByVideo[youtubeId] || 0)) {
-    progressByVideo[youtubeId] = value;
-    applyProgress();
+  return merged;
+}
+
+function coverage(ranges) {
+  return ranges.reduce((total, [start, end]) => total + (end - start), 0);
+}
+
+function percentOf(entry) {
+  if (!entry || !entry.d) return 0;
+  return Math.round(Math.min(100, (coverage(entry.s) / entry.d) * 100));
+}
+
+// Guarda el avance del video abierto y actualiza las tarjetas. Devuelve el porcentaje.
+function saveWatch(playback) {
+  const id = playback.video.youtube;
+  const percent = percentOf(playback.entry);
+  watchByVideo[id] = playback.entry;
+  try {
+    localStorage.setItem(SEGMENTS_KEY, JSON.stringify(watchByVideo));
+  } catch {
+    // Sin almacenamiento disponible (modo privado, cuota), el progreso solo dura esta visita.
   }
+  progressByVideo[id] = percent;
+  applyProgress();
+  return percent;
 }
 
 function applyProgress() {
@@ -788,10 +844,12 @@ async function loadProgress() {
     remote = {};
   }
   progressByVideo = {};
-  for (const source of [readLocalProgress(), remote]) {
-    for (const [youtubeId, value] of Object.entries(source)) {
-      progressByVideo[youtubeId] = Math.max(progressByVideo[youtubeId] || 0, Number(value) || 0);
-    }
+  for (const [youtubeId, entry] of Object.entries(watchByVideo)) {
+    progressByVideo[youtubeId] = percentOf(entry);
+  }
+  // Solo se usa el valor de la cuenta para videos que no tienen registro local.
+  for (const [youtubeId, value] of Object.entries(remote)) {
+    if (!(youtubeId in watchByVideo)) progressByVideo[youtubeId] = Number(value) || 0;
   }
   applyProgress();
 }
