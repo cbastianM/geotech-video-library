@@ -833,7 +833,7 @@ function applyProgress() {
       badge.className = "progress-badge";
       thumb.appendChild(badge);
     }
-    badge.textContent = watched ? `✓ Visto ${percent}%` : `${percent}% visto`;
+    badge.textContent = watched ? `✓ Visto ${percent}%` : `En proceso ${percent}%`;
   });
 }
 
